@@ -1,0 +1,66 @@
+name: asm-ci
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: nasm build + unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-22.04
+          - ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install NASM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends nasm binutils build-essential
+
+      - name: Toolchain versions
+        run: |
+          nasm -v
+          gcc --version | head -1
+          ar --version | head -1
+
+      - name: Assemble all sources and build static library
+        run: |
+          make clean
+          make
+          src_count=$(ls src/*.asm | wc -l)
+          obj_count=$(ar t build/libfastmem.a | wc -l)
+          echo "sources=$src_count objects=$obj_count"
+          test "$src_count" -eq "$obj_count"
+          test -s build/libfastmem.a
+
+      - name: Verify public API symbols
+        run: |
+          grep -oE 'fm_[A-Za-z0-9_]+\(' include/fastmem.h | tr -d '(' | sort -u > /tmp/declared.txt
+          nm -g --defined-only build/libfastmem.a | awk '{print $NF}' | grep '^fm_' | sort -u > /tmp/defined.txt
+          echo "declared=$(wc -l < /tmp/declared.txt) defined=$(wc -l < /tmp/defined.txt)"
+          if ! diff -u /tmp/declared.txt /tmp/defined.txt; then
+            echo "::error::fastmem.h 声明的接口与实际导出的符号不一致"
+            exit 1
+          fi
+          echo "API 符号一致性检查通过"
+
+      - name: Build unit tests
+        run: |
+          gcc -O2 -Wall -Wextra -no-pie -Iinclude \
+            tests/test_fastmem.c build/libfastmem.a -o build/test_fastmem
+
+      - name: Run unit tests
+        run: ./build/test_fastmem

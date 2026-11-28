@@ -1,0 +1,291 @@
+/*
+ * fastmem 单元测试
+ *
+ * 覆盖静态库 libfastmem.a 中一批行为与 libc 对齐的核心函数：
+ * 字符串长度/比较/拷贝/拼接/查找、内存拷贝/填充/比较/清零/重叠移动、
+ * 对齐运算与批量填充。任何一个断言失败都会让进程以非 0 退出码结束，
+ * 从而让 CI 判定失败。
+ */
+
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "fastmem.h"
+
+static int g_checks = 0;
+static int g_failed = 0;
+
+#define CHECK(cond)                                                       \
+    do {                                                                  \
+        g_checks++;                                                       \
+        if (!(cond)) {                                                    \
+            g_failed++;                                                   \
+            printf("FAIL  line %d: %s\n", __LINE__, #cond);               \
+        }                                                                 \
+    } while (0)
+
+/* ------------------------------ 字符串 ------------------------------ */
+
+static void test_strlen(void)
+{
+    CHECK(fm_strlen("") == 0);
+    CHECK(fm_strlen("hello") == 5);
+    CHECK(fm_strlen("a") == 1);
+}
+
+static void test_strnlen(void)
+{
+    CHECK(fm_strnlen("hello", 3) == 3);
+    CHECK(fm_strnlen("hello", 10) == 5);
+    CHECK(fm_strnlen("hello", 0) == 0);
+}
+
+static void test_strcmp(void)
+{
+    CHECK(fm_strcmp("abc", "abc") == 0);
+    CHECK(fm_strcmp("", "") == 0);
+    CHECK(fm_strcmp("abc", "abd") < 0);
+    CHECK(fm_strcmp("abd", "abc") > 0);
+    CHECK(fm_strcmp("abc", "ab") > 0);
+}
+
+static void test_strncmp(void)
+{
+    CHECK(fm_strncmp("abc", "abd", 2) == 0);
+    CHECK(fm_strncmp("abc", "abd", 3) < 0);
+    CHECK(fm_strncmp("abc", "abd", 0) == 0);
+    CHECK(fm_strncmp("abc", "abc", 10) == 0);
+}
+
+static void test_strcpy(void)
+{
+    char buf[32];
+
+    memset(buf, 0x5a, sizeof(buf));
+    fm_strcpy(buf, "hello");
+    CHECK(strcmp(buf, "hello") == 0);
+
+    fm_strcpy(buf, "");
+    CHECK(buf[0] == '\0');
+}
+
+static void test_strcat(void)
+{
+    char buf[32];
+
+    strcpy(buf, "foo");
+    CHECK(fm_strcat(buf, "bar") == buf);
+    CHECK(strcmp(buf, "foobar") == 0);
+
+    strcpy(buf, "");
+    fm_strcat(buf, "tail");
+    CHECK(strcmp(buf, "tail") == 0);
+}
+
+static void test_strchr_strrchr(void)
+{
+    const char *s = "hello";
+
+    CHECK(fm_strchr(s, 'l') == s + 2);
+    CHECK(fm_strchr(s, 'h') == s);
+    CHECK(fm_strchr(s, 'z') == NULL);
+    CHECK(fm_strchr(s, '\0') == s + 5);
+
+    CHECK(fm_strrchr(s, 'l') == s + 3);
+    CHECK(fm_strrchr(s, 'h') == s);
+    CHECK(fm_strrchr(s, 'z') == NULL);
+}
+
+static void test_strstr(void)
+{
+    const char *hay = "hello world";
+
+    CHECK(fm_strstr(hay, "world") == hay + 6);
+    CHECK(fm_strstr(hay, "hello") == hay);
+    CHECK(fm_strstr(hay, "xyz") == NULL);
+    CHECK(fm_strstr(hay, "") == hay);
+}
+
+static void test_strrev(void)
+{
+    char odd[] = "abcde";
+    char even[] = "abcd";
+    char one[] = "a";
+    char empty[] = "";
+
+    CHECK(fm_strrev(odd) == odd);
+    CHECK(strcmp(odd, "edcba") == 0);
+
+    fm_strrev(even);
+    CHECK(strcmp(even, "dcba") == 0);
+
+    fm_strrev(one);
+    CHECK(strcmp(one, "a") == 0);
+
+    fm_strrev(empty);
+    CHECK(strcmp(empty, "") == 0);
+}
+
+static void test_case_convert(void)
+{
+    char s[] = "Hello World 123";
+
+    CHECK(fm_strtoupper(s) == s);
+    CHECK(strcmp(s, "HELLO WORLD 123") == 0);
+
+    fm_strtolower(s);
+    CHECK(strcmp(s, "hello world 123") == 0);
+}
+
+/* -------------------------------- 内存 -------------------------------- */
+
+static void test_memcpy(void)
+{
+    unsigned char src[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    unsigned char dst[8] = {0};
+
+    CHECK(fm_memcpy(dst, src, sizeof(src)) == dst);
+    CHECK(memcmp(dst, src, sizeof(src)) == 0);
+
+    /* n == 0 时不应改动目标 */
+    dst[0] = 0xAA;
+    fm_memcpy(dst, src, 0);
+    CHECK(dst[0] == 0xAA);
+}
+
+static void test_memset_bzero(void)
+{
+    unsigned char buf[16];
+    size_t i;
+    int all_set = 1;
+
+    fm_memset(buf, 0xAB, sizeof(buf));
+    for (i = 0; i < sizeof(buf); i++)
+        if (buf[i] != 0xAB)
+            all_set = 0;
+    CHECK(all_set);
+
+    memset(buf, 0x11, sizeof(buf));
+    fm_bzero(buf, sizeof(buf));
+    all_set = 1;
+    for (i = 0; i < sizeof(buf); i++)
+        if (buf[i] != 0)
+            all_set = 0;
+    CHECK(all_set);
+}
+
+static void test_memcmp(void)
+{
+    unsigned char a[6] = {1, 2, 3, 4, 5, 6};
+    unsigned char b[6] = {1, 2, 3, 4, 5, 6};
+    unsigned char c[6] = {1, 2, 3, 4, 5, 7};
+
+    CHECK(fm_memcmp(a, b, sizeof(a)) == 0);
+    CHECK(fm_memcmp(a, c, sizeof(a)) < 0);
+    CHECK(fm_memcmp(c, a, sizeof(a)) > 0);
+    CHECK(fm_memcmp(a, c, 5) == 0);
+    CHECK(fm_memcmp(a, c, 0) == 0);
+}
+
+static void test_memchr(void)
+{
+    unsigned char buf[6] = {0x10, 0x20, 0x30, 0x20, 0x40, 0x50};
+
+    CHECK(fm_memchr(buf, 0x20, sizeof(buf)) == buf + 1);
+    CHECK(fm_memchr(buf, 0x50, sizeof(buf)) == buf + 5);
+    CHECK(fm_memchr(buf, 0x50, 5) == NULL);
+    CHECK(fm_memchr(buf, 0x99, sizeof(buf)) == NULL);
+    CHECK(fm_memchr(buf, 0x99, 0) == NULL);
+}
+
+static void test_memmove_overlap(void)
+{
+    char right[16];
+    char left[16];
+
+    /* 目标位于源之后：需要从后向前拷贝 */
+    memset(right, 0, sizeof(right));
+    memcpy(right, "abcdefghij", 10);
+    CHECK(fm_memmove(right + 2, right, 10) == right + 2);
+    CHECK(memcmp(right, "ababcdefghij", 12) == 0);
+
+    /* 目标位于源之前：需要从前向后拷贝 */
+    memset(left, 0, sizeof(left));
+    memcpy(left, "0123456789", 10);
+    CHECK(fm_memmove(left, left + 4, 6) == left);
+    CHECK(memcmp(left, "4567896789", 10) == 0);
+}
+
+static void test_memswap(void)
+{
+    uint32_t a = 0xDEADBEEF, b = 0x01234567;
+    unsigned char x[4] = {1, 2, 3, 4};
+    unsigned char y[4] = {9, 8, 7, 6};
+
+    fm_memswap(&a, &b, sizeof(a));
+    CHECK(a == 0x01234567 && b == 0xDEADBEEF);
+
+    fm_memswap(x, y, sizeof(x));
+    CHECK(x[0] == 9 && x[3] == 6 && y[0] == 1 && y[3] == 4);
+}
+
+static void test_memset16(void)
+{
+    uint16_t buf[4] = {0, 0, 0, 0};
+    size_t i;
+    int ok = 1;
+
+    fm_memset16(buf, 0xBEEF, 4);
+    for (i = 0; i < 4; i++)
+        if (buf[i] != 0xBEEF)
+            ok = 0;
+    CHECK(ok);
+}
+
+/* ------------------------------ 工具函数 ------------------------------ */
+
+static void test_align_up(void)
+{
+    CHECK(fm_align_up(5, 8) == 8);
+    CHECK(fm_align_up(8, 8) == 8);
+    CHECK(fm_align_up(17, 16) == 32);
+    CHECK(fm_align_up(0, 8) == 0);
+    CHECK(fm_align_up(1, 1) == 1);
+}
+
+/* -------------------------------- 主流程 -------------------------------- */
+
+int main(void)
+{
+    printf("== fastmem 单元测试 ==\n");
+
+    test_strlen();
+    test_strnlen();
+    test_strcmp();
+    test_strncmp();
+    test_strcpy();
+    test_strcat();
+    test_strchr_strrchr();
+    test_strstr();
+    test_strrev();
+    test_case_convert();
+
+    test_memcpy();
+    test_memset_bzero();
+    test_memcmp();
+    test_memchr();
+    test_memmove_overlap();
+    test_memswap();
+    test_memset16();
+
+    test_align_up();
+
+    printf("checks=%d failed=%d\n", g_checks, g_failed);
+    if (g_failed == 0)
+        printf("RESULT: PASS\n");
+    else
+        printf("RESULT: FAIL\n");
+
+    return g_failed == 0 ? 0 : 1;
+}
