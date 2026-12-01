@@ -36,3 +36,31 @@ if(FASTMEM_BUILD_TESTS)
 
   add_test(NAME fastmem_tests COMMAND fastmem_tests)
 endif()
+
+option(FASTMEM_BUILD_SIMD_EXAMPLES "Build examples/simd (SSE2/AVX2 示例)" ON)
+
+if(FASTMEM_BUILD_SIMD_EXAMPLES)
+  # docs/simd-optimization.md 中的示例代码在这里汇编、链接并跑对比测试
+  add_library(fastmem_simd_examples STATIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/simd/strlen_sse2.asm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/simd/strlen_avx2.asm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/simd/memcpy_sse2.asm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/simd/memcpy_avx2.asm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/simd/memset_sse2.asm"
+    "${CMAKE_CURRENT_SOURCE_DIR}/examples/simd/memcmp_sse2.asm")
+  set_target_properties(fastmem_simd_examples PROPERTIES
+                        POSITION_INDEPENDENT_CODE OFF)
+
+  add_executable(fastmem_simd_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/simd/test_simd.c")
+  set_target_properties(fastmem_simd_tests PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+  target_include_directories(fastmem_simd_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+  target_link_libraries(fastmem_simd_tests PRIVATE fastmem fastmem_simd_examples)
+
+  if(UNIX AND NOT APPLE)
+    target_link_options(fastmem_simd_tests PRIVATE -no-pie)
+  endif()
+
+  if(FASTMEM_BUILD_TESTS)
+    add_test(NAME fastmem_simd_tests COMMAND fastmem_simd_tests)
+  endif()
+endif()
