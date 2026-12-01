@@ -70,3 +70,6 @@ jobs:
 
       - name: Run tests (ctest)
         run: ctest --test-dir build-cmake --output-on-failure
+
+      - name: SIMD 示例输出（等价性 + 基准，仅供参考）
+        run: ./build-cmake/fastmem_simd_tests
