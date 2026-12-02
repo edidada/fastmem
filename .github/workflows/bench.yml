@@ -29,8 +29,13 @@ jobs:
         run: |
           make clean
           make
+          mkdir -p build/ab
+          for f in bench/ab/*.asm; do
+            nasm -f elf64 "$f" -o "build/ab/$(basename "${f%.asm}").o"
+          done
           gcc -O2 -Wall -Wextra -no-pie -Iinclude \
-            bench/bench_fastmem.c build/libfastmem.a -o build/bench_fastmem
+            bench/bench_fastmem.c build/libfastmem.a build/ab/*.o \
+            -o build/bench_fastmem
 
       - name: Run bench
         run: ./build/bench_fastmem | tee bench-out.csv

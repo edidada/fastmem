@@ -44,7 +44,11 @@ option(FASTMEM_BUILD_BENCH "Build the throughput bench" ON)
 
 if(FASTMEM_BUILD_BENCH)
   # 吞吐基准（bench/bench_fastmem.c），输出 CSV 供 bench/check_baseline.py 比对
-  add_executable(fastmem_bench "${CMAKE_CURRENT_SOURCE_DIR}/bench/bench_fastmem.c")
+  # bench/ab/*.asm 是 64B 展开前的 32B 版本，只用于同机 A/B，不进静态库
+  file(GLOB FASTMEM_BENCH_AB CONFIGURE_DEPENDS
+       "${CMAKE_CURRENT_SOURCE_DIR}/bench/ab/*.asm")
+  add_executable(fastmem_bench "${CMAKE_CURRENT_SOURCE_DIR}/bench/bench_fastmem.c"
+                               ${FASTMEM_BENCH_AB})
   set_target_properties(fastmem_bench PROPERTIES POSITION_INDEPENDENT_CODE OFF)
   target_link_libraries(fastmem_bench PRIVATE fastmem)
 
