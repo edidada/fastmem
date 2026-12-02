@@ -254,6 +254,48 @@ static void test_align_up(void)
     CHECK(fm_align_up(1, 1) == 1);
 }
 
+/* ------------------- SIMD 实现与标量参考实现的一致性 ------------------- */
+
+static void test_simd_vs_scalar(void)
+{
+    unsigned char src[256];
+    unsigned char a[256];
+    unsigned char b[256];
+    size_t n, i;
+
+    for (i = 0; i < sizeof(src); i++)
+        src[i] = (unsigned char)((i * 37u + 11u) & 0xffu);
+
+    for (n = 0; n <= 160; n++) {
+        char s1[192], s2[192];
+
+        /* strlen：SSE2 版必须和标量版给出同一个长度 */
+        memcpy(s1, src, n);
+        s1[n] = '\0';
+        memcpy(s2, s1, n + 1);
+        CHECK(fm_strlen(s1) == n);
+        CHECK(fm_strlen_scalar(s2) == n);
+        CHECK(fm_strlen(s1) == fm_strlen_scalar(s2));
+
+        /* memcpy：SSE2 版和标量版写出的内容必须逐字节相同 */
+        memset(a, 0xa5, sizeof(a));
+        memset(b, 0xa5, sizeof(b));
+        CHECK(fm_memcpy(a, src, n) == a);
+        CHECK(fm_memcpy_scalar(b, src, n) == b);
+        CHECK(memcmp(a, b, sizeof(a)) == 0);
+        CHECK(memcmp(a, src, n) == 0);
+
+        /* memset：同上，且不能写越界 */
+        memset(a, 0xa5, sizeof(a));
+        memset(b, 0xa5, sizeof(b));
+        CHECK(fm_memset(a, 0x3c, n) == a);
+        CHECK(fm_memset_scalar(b, 0x3c, n) == b);
+        CHECK(memcmp(a, b, sizeof(a)) == 0);
+        if (n < sizeof(a))
+            CHECK(a[n] == 0xa5);
+    }
+}
+
 /* -------------------------------- 主流程 -------------------------------- */
 
 int main(void)
@@ -280,6 +322,8 @@ int main(void)
     test_memset16();
 
     test_align_up();
+
+    test_simd_vs_scalar();
 
     printf("checks=%d failed=%d\n", g_checks, g_failed);
     if (g_failed == 0)

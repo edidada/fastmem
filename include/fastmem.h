@@ -117,6 +117,18 @@ void fm_strreplace_char(char *str, char old_char, char new_char);
 void fm_strreverse_words(char *str);
 void fm_strtruncate(char *str, size_t n);
 
+/*
+ * 参考实现（逐字节标量版本）
+ *
+ * fm_strlen / fm_memcpy / fm_memset 现在由 SSE2 版本实现（x86-64 基线指令集）。
+ * 这三个 *_scalar 版本保留了原始标量语义，用于：
+ *   - 测试里的语义基准（SIMD 结果必须与其逐字节一致）；
+ *   - 在不能执行 SSE2 的场景下作为兜底实现。
+ */
+size_t fm_strlen_scalar(const char *s);
+void *fm_memcpy_scalar(void *dst, const void *src, size_t n);
+void *fm_memset_scalar(void *s, int c, size_t n);
+
 #ifdef __cplusplus
 }
 #endif

@@ -354,7 +354,7 @@ set_source_files_properties(examples/simd/strlen_avx2.asm
 
 ## 9. 落地顺序建议
 
-1. `strlen` / `memcpy` / `memset` 的 SSE2 版本 + 等价测试（本仓库的 `examples/simd/` 就是这一步的样板）。
+1. ~~`strlen` / `memcpy` / `memset` 的 SSE2 版本 + 等价测试~~ **已完成**：`src/strlen.asm`、`src/memcpy.asm`、`src/memset.asm` 已切换为 SSE2 实现，原标量代码以 `fm_strlen_scalar` / `fm_memcpy_scalar` / `fm_memset_scalar` 的名字保留（头文件已声明），`tests/test_fastmem.c` 里新增了 SIMD 与标量逐字节比对。
 2. `memchr` / `memcmp` / `strcmp` 的 SSE2 版本。
 3. 运行时检测 + 函数指针分派，接入 AVX2 版本。
 4. 建立基准脚本与退化管理（记录各函数的吞吐基线，只报警数量级退化）。
