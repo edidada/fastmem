@@ -323,15 +323,54 @@ static void test_simd_vs_scalar(void)
             }
         }
     }
+
+    /* 长串 / 长比较：让 64B 主循环真正转多轮，而不是只走尾部 */
+    {
+        static char long_s[5000];
+        static char long_t[5000];
+        size_t l;
+
+        for (l = 0; l < 4096; l++) {
+            long_s[l] = 'y';
+            long_t[l] = 'y';
+        }
+
+        for (l = 0; l < 4096; l += 137) {
+            long_s[l] = '\0';
+            CHECK(fm_strlen(long_s) == l);
+            CHECK(fm_strlen_scalar(long_s) == l);
+            CHECK(fm_memchr(long_s, 'z', l) == NULL);
+            CHECK(fm_memchr_scalar(long_s, 'z', l) == NULL);
+            long_s[l] = 'y';
+        }
+
+        CHECK(fm_strlen(long_s) == 4096);
+        CHECK(fm_strlen_scalar(long_t) == 4096);
+
+        CHECK(fm_memcmp(long_s, long_t, 4096) == 0);
+        CHECK(fm_memcmp_scalar(long_s, long_t, 4096) == 0);
+        CHECK(fm_strcmp(long_s, long_t) == 0);
+        CHECK(fm_strcmp_scalar(long_s, long_t) == 0);
+
+        long_t[3000] = 'z';
+        CHECK(fm_memcmp(long_s, long_t, 4096) < 0);
+        CHECK(fm_memcmp_scalar(long_s, long_t, 4096) < 0);
+        CHECK(fm_strcmp(long_s, long_t) < 0);
+        CHECK(fm_strcmp_scalar(long_s, long_t) < 0);
+        long_t[3000] = 'y';
+
+        CHECK(fm_memcmp(long_s, long_t, 4096) == 0);
+        CHECK(fm_strcmp(long_s, long_t) == 0);
+    }
 }
 
 /* ------------- memchr / memcmp / strcmp：分派实现 vs 标量参考 ------------- */
 
 static void test_search_compare_vs_scalar(void)
 {
-    unsigned char buf[192];
-    unsigned char dup[192];
-    char s1[200], s2[200];
+    unsigned char buf[600];
+    unsigned char dup[600];
+    char s1[600], s2[600];
     size_t n, i;
 
     for (i = 0; i < sizeof(buf); i++) {
@@ -339,7 +378,7 @@ static void test_search_compare_vs_scalar(void)
         dup[i] = buf[i];
     }
 
-    for (n = 0; n <= 160; n++) {
+    for (n = 0; n <= 512; n++) {
         /* memchr：命中（0x7f 在数据里）与未命中（0xff 不在）都要与标量一致 */
         CHECK(fm_memchr(buf, 0x7f, n) == fm_memchr_scalar(buf, 0x7f, n));
         CHECK(fm_memchr(buf, 0xff, n) == fm_memchr_scalar(buf, 0xff, n));

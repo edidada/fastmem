@@ -90,37 +90,47 @@ _fm_strcmp_avx2:
     jnz     .prologue
 .vec:
     vpxor   ymm0, ymm0, ymm0
-.loop:
+.loop:                          ; 每轮 64 字节（2×32B），相等与 NUL 掩码各合并成 64 位
     vmovdqa ymm1, [rdi]
-    vmovdqu ymm2, [rsi]
-    vpcmpeqb ymm3, ymm1, ymm2
-    vpmovmskb r8d, ymm3         ; 相等掩码
+    vmovdqa ymm2, [rdi+32]
+    vmovdqu ymm3, [rsi]
+    vmovdqu ymm4, [rsi+32]
+    vpcmpeqb ymm5, ymm1, ymm3
+    vpcmpeqb ymm6, ymm2, ymm4
+    vpmovmskb r8d, ymm5
+    vpmovmskb r9d, ymm6
+    shl     r9, 32
+    or      r8, r9              ; 相等掩码
     vpcmpeqb ymm1, ymm1, ymm0
-    vpmovmskb ecx, ymm1         ; NUL 掩码
-    test    ecx, ecx
+    vpcmpeqb ymm2, ymm2, ymm0
+    vpmovmskb ecx, ymm1
+    vpmovmskb edx, ymm2
+    shl     rdx, 32
+    or      rcx, rdx            ; NUL 掩码
+    test    rcx, rcx
     jnz     .has_zero
-    cmp     r8d, -1
+    cmp     r8, -1
     jne     .neq_all
-    add     rdi, 32
-    add     rsi, 32
+    add     rdi, 64
+    add     rsi, 64
     jmp     .loop
 .neq_all:
-    not     r8d
-    bsf     eax, r8d
+    not     r8
+    bsf     r9, r8
     jmp     .diff_at
 .has_zero:
-    bsf     edx, ecx
-    mov     eax, -1
-    mov     ecx, edx
-    shl     eax, cl
-    not     eax
-    not     r8d
-    and     eax, r8d
+    bsf     rdx, rcx            ; 首个 NUL 的下标 z
+    mov     r9, -1
+    mov     rcx, rdx
+    shl     r9, cl
+    not     r9                  ; (1 << z) - 1
+    not     r8
+    and     r9, r8
     jz      .equal
-    bsf     eax, eax
+    bsf     r9, r9
 .diff_at:
-    movzx   edx, byte [rdi+rax]
-    movzx   ecx, byte [rsi+rax]
+    movzx   edx, byte [rdi+r9]
+    movzx   ecx, byte [rsi+r9]
     mov     eax, edx
     sub     eax, ecx
     vzeroupper

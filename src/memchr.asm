@@ -55,6 +55,27 @@ _fm_memchr_avx2:
     mov     rax, rdi
     vmovd   xmm0, esi
     vpbroadcastb ymm0, xmm0     ; 32 字节一份
+.loop64:                        ; 每轮 64 字节，两个掩码合并成 64 位
+    cmp     rdx, 64
+    jb      .loop32
+    vmovdqu ymm1, [rax]
+    vmovdqu ymm2, [rax+32]
+    vpcmpeqb ymm1, ymm1, ymm0
+    vpcmpeqb ymm2, ymm2, ymm0
+    vpmovmskb ecx, ymm1
+    vpmovmskb r8d, ymm2
+    shl     r8, 32
+    or      rcx, r8
+    test    rcx, rcx
+    jnz     .hit64
+    add     rax, 64
+    sub     rdx, 64
+    jmp     .loop64
+.hit64:
+    bsf     rcx, rcx
+    add     rax, rcx
+    vzeroupper
+    ret
 .loop32:
     cmp     rdx, 32
     jb      .tail
@@ -62,11 +83,11 @@ _fm_memchr_avx2:
     vpcmpeqb ymm1, ymm1, ymm0
     vpmovmskb ecx, ymm1
     test    ecx, ecx
-    jnz     .hit
+    jnz     .hit32
     add     rax, 32
     sub     rdx, 32
     jmp     .loop32
-.hit:
+.hit32:
     bsf     ecx, ecx
     add     rax, rcx
     vzeroupper

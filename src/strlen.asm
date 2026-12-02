@@ -51,16 +51,21 @@ _fm_strlen_avx2:
     jnz     .prologue
 .vec:
     vpxor   ymm0, ymm0, ymm0
-.loop:
+.loop:                          ; 每轮 64 字节（2×32B），掩码合并成 64 位只判一次
     vmovdqa ymm1, [rax]         ; 对齐读，永不跨页
+    vmovdqa ymm2, [rax+32]
     vpcmpeqb ymm1, ymm1, ymm0
+    vpcmpeqb ymm2, ymm2, ymm0
     vpmovmskb ecx, ymm1
-    test    ecx, ecx
+    vpmovmskb edx, ymm2
+    shl     rdx, 32
+    or      rcx, rdx
+    test    rcx, rcx
     jnz     .tail
-    add     rax, 32
+    add     rax, 64
     jmp     .loop
 .tail:
-    bsf     ecx, ecx
+    bsf     rcx, rcx
     add     rax, rcx
     vzeroupper
 .done:

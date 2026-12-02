@@ -56,22 +56,42 @@ _fm_memcmp_sse2:
 
 _fm_memcmp_avx2:
     mov     rcx, rdx
-    shr     rcx, 5
-    jz      .tail
-.loop32:
+    shr     rcx, 6
+    jz      .less64
+.loop64:                        ; 每轮 64 字节（2×32B），掩码合并成 64 位
+    vmovdqu ymm0, [rdi]
+    vmovdqu ymm1, [rdi+32]
+    vmovdqu ymm2, [rsi]
+    vmovdqu ymm3, [rsi+32]
+    vpcmpeqb ymm0, ymm0, ymm2
+    vpcmpeqb ymm1, ymm1, ymm3
+    vpmovmskb r8d, ymm0
+    vpmovmskb r9d, ymm1
+    shl     r9, 32
+    or      r8, r9
+    cmp     r8, -1
+    jne     .diff64
+    add     rdi, 64
+    add     rsi, 64
+    dec     rcx
+    jnz     .loop64
+.less64:
+    and     rdx, 63
+    cmp     rdx, 32
+    jb      .vzu_tail
     vmovdqu ymm0, [rdi]
     vmovdqu ymm1, [rsi]
     vpcmpeqb ymm0, ymm0, ymm1
     vpmovmskb r8d, ymm0
     cmp     r8d, -1
-    jne     .diff
+    jne     .diff32
     add     rdi, 32
     add     rsi, 32
-    dec     rcx
-    jnz     .loop32
-.tail:
-    vzeroupper
     and     rdx, 31
+.vzu_tail:
+    vzeroupper
+.tail:
+    test    rdx, rdx
     jz      .equal
 .tb:
     movzx   eax, byte [rdi]
@@ -88,7 +108,15 @@ _fm_memcmp_avx2:
 .sub:
     sub     eax, ecx
     ret
-.diff:
+.diff64:
+    vzeroupper
+    not     r8
+    bsf     r8, r8
+    movzx   eax, byte [rdi+r8]
+    movzx   ecx, byte [rsi+r8]
+    sub     eax, ecx
+    ret
+.diff32:
     vzeroupper
     not     r8d
     bsf     r8d, r8d
