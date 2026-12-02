@@ -120,7 +120,7 @@ static void test_memcpy(char *dst, const char *src, size_t sz, int avx2)
                 memset(dst, 0x5a, sz);
                 CHECK(fm_memcpy_sse2(dst + doff, src + soff, n) == dst + doff);
                 CHECK(memcmp(dst + doff, src + soff, n) == 0);
-                CHECK(fm_memcpy(dst + doff, src + soff, n) == dst + doff);
+                CHECK(fm_memcpy_scalar(dst + doff, src + soff, n) == dst + doff);
 
                 if (avx2) {
                     memset(dst, 0x5a, sz);
@@ -246,7 +246,7 @@ static void run_bench(int avx2)
     memset(src, 0x33, n);
 
     printf("BENCH memcpy 64KiB (MiB/s, 仅供参考):\n");
-    printf("  scalar = %8.1f\n", bench(fm_memcpy, src, dst, n, rounds));
+    printf("  scalar = %8.1f\n", bench(fm_memcpy_scalar, src, dst, n, rounds));
     printf("  sse2   = %8.1f\n", bench(fm_memcpy_sse2, src, dst, n, rounds));
     if (avx2)
         printf("  avx2   = %8.1f\n", bench(fm_memcpy_avx2, src, dst, n, rounds));
