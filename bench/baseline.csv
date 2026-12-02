@@ -1,6 +1,43 @@
 # 吞吐基线：只记录"公开入口(dispatch)"的数量级下界，用于防退化，不做精确性能断言。
 # 格式: func,impl,size,floor_mib_s
 #
-# floor 的取法：多台 GitHub runner 实测值的最小值再打约 4 折，留足机器差异余量。
-# 待首次 bench 运行后填入。
+# 取法：2026-12-02 在三套 runner（ubuntu-22.04 / 24.04 / latest）实跑后，
+# floor = 三台实测最小值 × 0.4，向下取整，留足机器差异与调度抖动余量。
+# 注意 strlen 的 size 是字符串有效长度（比 memchr/memcmp 等的 size 小 1）。
 func,impl,size,floor_mib_s
+memchr,dispatch,16,728
+memchr,dispatch,64,6534
+memchr,dispatch,256,13109
+memchr,dispatch,1024,16725
+memchr,dispatch,4096,15569
+memchr,dispatch,65536,17949
+memcmp,dispatch,16,610
+memcmp,dispatch,64,7859
+memcmp,dispatch,256,14614
+memcmp,dispatch,1024,16184
+memcmp,dispatch,4096,16106
+memcmp,dispatch,65536,16771
+memcpy,dispatch,16,586
+memcpy,dispatch,64,7798
+memcpy,dispatch,256,19599
+memcpy,dispatch,1024,29125
+memcpy,dispatch,4096,31588
+memcpy,dispatch,65536,19063
+memset,dispatch,16,726
+memset,dispatch,64,6041
+memset,dispatch,256,16529
+memset,dispatch,1024,27486
+memset,dispatch,4096,32258
+memset,dispatch,65536,23087
+strcmp,dispatch,16,1733
+strcmp,dispatch,64,5979
+strcmp,dispatch,256,12055
+strcmp,dispatch,1024,12332
+strcmp,dispatch,4096,10923
+strcmp,dispatch,65536,11967
+strlen,dispatch,15,2002
+strlen,dispatch,63,7714
+strlen,dispatch,255,14906
+strlen,dispatch,1023,15414
+strlen,dispatch,4095,17277
+strlen,dispatch,65535,19634
