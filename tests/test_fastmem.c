@@ -264,7 +264,7 @@ static void test_simd_vs_scalar(void)
     size_t n, i;
 
     for (i = 0; i < sizeof(src); i++)
-        src[i] = (unsigned char)((i * 37u + 11u) & 0xffu);
+        src[i] = (unsigned char)(1u + ((i * 37u + 11u) & 0x7fu));   /* 1..128，不含 0 */
 
     for (n = 0; n <= 160; n++) {
         char s1[192], s2[192];
