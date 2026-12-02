@@ -40,6 +40,19 @@ if(FASTMEM_BUILD_TESTS)
   add_test(NAME fastmem_tests COMMAND fastmem_tests)
 endif()
 
+option(FASTMEM_BUILD_BENCH "Build the throughput bench" ON)
+
+if(FASTMEM_BUILD_BENCH)
+  # 吞吐基准（bench/bench_fastmem.c），输出 CSV 供 bench/check_baseline.py 比对
+  add_executable(fastmem_bench "${CMAKE_CURRENT_SOURCE_DIR}/bench/bench_fastmem.c")
+  set_target_properties(fastmem_bench PROPERTIES POSITION_INDEPENDENT_CODE OFF)
+  target_link_libraries(fastmem_bench PRIVATE fastmem)
+
+  if(UNIX AND NOT APPLE)
+    target_link_options(fastmem_bench PRIVATE -no-pie)
+  endif()
+endif()
+
 option(FASTMEM_BUILD_SIMD_EXAMPLES "Build examples/simd (SSE2/AVX2 示例)" ON)
 
 if(FASTMEM_BUILD_SIMD_EXAMPLES)

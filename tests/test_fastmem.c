@@ -15,6 +15,8 @@
 
 /* 内部诊断接口：返回运行期实际选中的 SIMD 档位（1=标量 2=SSE2 3=AVX2） */
 extern int _fm_simd_level(void);
+/* 内部诊断接口：ERMS（rep movsb 硬件加速）是否可用 */
+extern int _fm_has_erms(void);
 
 static int g_checks = 0;
 static int g_failed = 0;
@@ -297,6 +299,30 @@ static void test_simd_vs_scalar(void)
         if (n < sizeof(a))
             CHECK(a[n] == 0xa5);
     }
+
+    /* 大块 memcpy：n >= 4096 且 CPU 支持 ERMS 时会走 rep movsb 路径，
+       结果仍必须与标量版逐字节一致，且不能越过 n 字节写入 */
+    {
+        static unsigned char big_src[20032];
+        static unsigned char big_a[20032];
+        static unsigned char big_b[20032];
+        size_t big_n, off;
+
+        for (i = 0; i < sizeof(big_src); i++)
+            big_src[i] = (unsigned char)(1u + (i % 251u));
+
+        for (off = 0; off < 4; off++) {
+            for (big_n = 4096; big_n <= 16384; big_n += 4096) {
+                memset(big_a, 0xee, sizeof(big_a));
+                memset(big_b, 0xee, sizeof(big_b));
+                CHECK(fm_memcpy(big_a + off, big_src, big_n) == big_a + off);
+                CHECK(fm_memcpy_scalar(big_b + off, big_src, big_n) == big_b + off);
+                CHECK(memcmp(big_a, big_b, sizeof(big_a)) == 0);
+                if (off + big_n < sizeof(big_a))
+                    CHECK(big_a[off + big_n] == 0xee);
+            }
+        }
+    }
 }
 
 /* ------------- memchr / memcmp / strcmp：分派实现 vs 标量参考 ------------- */
@@ -357,7 +383,8 @@ static void test_search_compare_vs_scalar(void)
 int main(void)
 {
     printf("== fastmem 单元测试 ==\n");
-    printf("SIMD level: %d (1=scalar 2=sse2 3=avx2)\n", _fm_simd_level());
+    printf("SIMD level: %d (1=scalar 2=sse2 3=avx2), ERMS: %d\n",
+           _fm_simd_level(), _fm_has_erms());
 
     test_strlen();
     test_strnlen();

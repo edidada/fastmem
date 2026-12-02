@@ -13,12 +13,20 @@
 #include <stddef.h>
 #include "fastmem.h"
 
+#if defined(__x86_64__) || defined(__i386__)
+#include <cpuid.h>          /* __get_cpuid / __cpuid_count，GCC 与 Clang 都提供 */
+#endif
+
+/* ERMS（rep movsb 硬件加速）之上再切 rep movsb 的尺寸门槛 */
+#define FASTMEM_ERMS_THRESHOLD 4096
+
 /* 内部汇编实现 */
 extern size_t _fm_strlen_sse2(const char *s);
 extern size_t _fm_strlen_avx2(const char *s);
 
 extern void *_fm_memcpy_sse2(void *dst, const void *src, size_t n);
 extern void *_fm_memcpy_avx2(void *dst, const void *src, size_t n);
+extern void *_fm_memcpy_erms(void *dst, const void *src, size_t n);
 
 extern void *_fm_memset_sse2(void *s, int c, size_t n);
 extern void *_fm_memset_avx2(void *s, int c, size_t n);
@@ -50,12 +58,28 @@ static strcmp_fn g_strcmp = _fm_strcmp_sse2;
 /* 1 = 标量兜底（非 x86），2 = SSE2，3 = AVX2 */
 static int g_level = 1;
 
+/* ERMS：CPUID leaf 7 / EBX bit 9，表示 rep movsb 有硬件加速 */
+static int g_erms = 0;
+
+#if defined(__x86_64__) || defined(__i386__)
+static int fm_cpu_has_erms(void)
+{
+    unsigned int eax, ebx, ecx, edx;
+
+    if (__get_cpuid_max(0, NULL) < 7)
+        return 0;
+    __cpuid_count(7, 0, eax, ebx, ecx, edx);
+    return (int)((ebx >> 9) & 1u);
+}
+#endif
+
 __attribute__((constructor))
 static void fm_dispatch_init(void)
 {
 #if defined(__x86_64__) || defined(__i386__)
     g_level = 2;
     __builtin_cpu_init();
+    g_erms = fm_cpu_has_erms();
     if (__builtin_cpu_supports("avx2")) {
         g_strlen = _fm_strlen_avx2;
         g_memcpy = _fm_memcpy_avx2;
@@ -83,6 +107,12 @@ int _fm_simd_level(void)
     return g_level;
 }
 
+/* 内部诊断用：ERMS 是否可用（0/1） */
+int _fm_has_erms(void)
+{
+    return g_erms;
+}
+
 size_t fm_strlen(const char *s)
 {
     return g_strlen(s);
@@ -90,6 +120,9 @@ size_t fm_strlen(const char *s)
 
 void *fm_memcpy(void *dst, const void *src, size_t n)
 {
+    /* 大块且 CPU 支持 ERMS 时交给 rep movsb，小块仍走向量循环 */
+    if (g_erms && n >= FASTMEM_ERMS_THRESHOLD)
+        return _fm_memcpy_erms(dst, src, n);
     return g_memcpy(dst, src, n);
 }
 

@@ -1,0 +1,50 @@
+name: bench
+
+on:
+  push:
+    branches: [ "edidada/main", "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    name: bench (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-22.04, ubuntu-24.04, ubuntu-latest ]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install NASM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm
+
+      - name: Build library and bench
+        run: |
+          make clean
+          make
+          gcc -O2 -Wall -Wextra -no-pie -Iinclude \
+            bench/bench_fastmem.c build/libfastmem.a -o build/bench_fastmem
+
+      - name: Run bench
+        run: ./build/bench_fastmem | tee bench-out.csv
+
+      - name: Compare with baseline
+        run: |
+          echo "### bench (${{ matrix.os }})" >> "$GITHUB_STEP_SUMMARY"
+          python3 bench/check_baseline.py bench-out.csv bench/baseline.csv \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload raw numbers
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.os }}
+          path: bench-out.csv
+          if-no-files-found: warn

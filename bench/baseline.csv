@@ -1,0 +1,6 @@
+# 吞吐基线：只记录"公开入口(dispatch)"的数量级下界，用于防退化，不做精确性能断言。
+# 格式: func,impl,size,floor_mib_s
+#
+# floor 的取法：多台 GitHub runner 实测值的最小值再打约 4 折，留足机器差异余量。
+# 待首次 bench 运行后填入。
+func,impl,size,floor_mib_s

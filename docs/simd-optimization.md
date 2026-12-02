@@ -357,8 +357,8 @@ set_source_files_properties(examples/simd/strlen_avx2.asm
 1. ~~`strlen` / `memcpy` / `memset` 的 SSE2 版本 + 等价测试~~ **已完成**：`src/strlen.asm`、`src/memcpy.asm`、`src/memset.asm` 已切换为 SSE2 实现，原标量代码以 `fm_strlen_scalar` / `fm_memcpy_scalar` / `fm_memset_scalar` 的名字保留（头文件已声明），`tests/test_fastmem.c` 里新增了 SIMD 与标量逐字节比对。
 2. ~~`memchr` / `memcmp` / `strcmp` 的 SSE2 版本~~ **已完成**：三个函数的向量实现与标量参考实现并存，`strcmp` 先把第一个指针标量推进到块对齐，向量段用"对齐读 + 非对齐读"一次算出全等掩码与 NUL 掩码；测试覆盖 0..160 长度区间、命中/未命中、末字节改一位等分支。
 3. ~~运行时检测 + 函数指针分派，接入 AVX2 版本~~ **已完成**：新增 `src/dispatch.c`，用 `__builtin_cpu_init()` + `__builtin_cpu_supports("avx2")` 在构造函数里选一次实现，公开符号 `fm_strlen` / `fm_memcpy` / `fm_memset` / `fm_memchr` / `fm_memcmp` / `fm_strcmp` 变成一次间接跳转；汇编实现改名为内部符号 `_fm_*_sse2` / `_fm_*_avx2`（不进头文件，避免在非 AVX2 机器上直接调用而 SIGILL）。`_fm_simd_level()` 返回实际档位（1=标量 2=SSE2 3=AVX2），测试与 CI 会打印它。
-4. 建立基准脚本与退化管理（记录各函数的吞吐基线，只报警数量级退化）。
-5. 大块路径再考虑 `rep movsb` 的启发式切换。
+4. ~~建立基准脚本与退化管理（记录各函数的吞吐基线，只报警数量级退化）~~ **已完成**：新增 `bench/bench_fastmem.c`（按 函数/实现/尺寸 输出 CSV，每个数据点固定搬运约 48 MiB）、`bench/check_baseline.py`（默认只做表格报告，基线为空不失败）与 `bench/baseline.csv`（只收 dispatch 入口的下界），并加 `bench.yml` 在三套 runner 上跑：低于基线即判定退化、退出码 1，新增数据点只提示。
+5. ~~大块路径再考虑 `rep movsb` 的启发式切换~~ **已完成**：新增 `src/memcpy_erms.asm`（`rep movsb`），dispatch 用 CPUID leaf 7 EBX bit 9 检测 ERMS，仅在 `n >= 4096` 时切到 rep movsb，小块仍走 AVX2/SSE2 循环；`_fm_has_erms()` 暴露检测结果，测试增加 4096～16384 的大块拷贝对照（含偏移 0～3、越界写检查）。bench 里 `erms` / `avx2` / `libc` 三列可直接看出门槛是否合适。
 
 每一步保持"标量版仍在、测试仍绿"，避免一次性大改。
 
@@ -373,4 +373,20 @@ set_source_files_properties(examples/simd/strlen_avx2.asm
 - 成本：每次调用多一次间接跳转（约 1–2 cycle，且分支预测稳定），远小于一次 64 KiB 拷贝的收益；不要指望在小尺寸（< 32 字节）调用上提速，那类调用本来就该走调用方的内联逻辑。
 - 初始化：构造函数在 `main` 之前跑一次，`__builtin_cpu_init()` 保证 GCC 的 CPU 特性表已就绪；热路径里不再读 CPUID。
 - 符号边界：`_fm_*` 前缀的符号一律视为内部实现，`include/fastmem.h` 只声明公开接口与 `*_scalar` 参考实现，CI 的 API 一致性检查按 `^fm_` 过滤，因此内部符号不会混进公开 ABI。
+
+### 9.2 memcpy 的三级选择
+
+```
+n <  4096  ──> g_memcpy：AVX2(32B 循环) 或 SSE2(16B 循环)
+n >= 4096  ──> _fm_memcpy_erms：rep movsb（仅当 CPUID leaf 7 EBX bit 9 = 1）
+```
+
+`rep movsb` 的启动开销固定，小拷贝会明显变慢，所以必须设尺寸门槛；门槛取 4 KiB 是保守值，实际拐点在 1～4 KiB 之间，用 `bench` 的 `erms` 与 `avx2` 两列可以按具体机器调整。ERMS 检测不走 `__builtin_cpu_supports("erms")`——GCC 的特性字符串表在旧版本里没有这一项，直接查 CPUID 位最稳。
+
+### 9.3 基准与退化管理
+
+- `bench/bench_fastmem.c`：6 个函数 × 6 个尺寸（16 / 64 / 256 / 1K / 4K / 64K）× 3～6 种实现，输出 `BENCH,func,impl,size,miB_s`。每个数据点固定搬运约 48 MiB，先热身再计时，结果对频率和调度抖动不敏感。
+- `bench/baseline.csv`：只收 `dispatch` 入口的下界（floor ≈ 多台 runner 实测最小值的 0.4 倍）。设计目标是"抓数量级退化"，不是"保证性能可比"。
+- `bench/check_baseline.py`：低于 floor 判失败；基线里没有的数据点只打印不判失败，避免新增测量点就把 CI 弄红。
+- `.github/workflows/bench.yml`：三套 runner 并行，报告写进 job summary，原始 CSV 作为 artifact 上传。
 
