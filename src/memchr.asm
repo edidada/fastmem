@@ -73,6 +73,8 @@ _fm_memchr_avx2:
     ret
 .tail:
     vzeroupper
+    test    rdx, rdx
+    jz      .nf
 .tb:
     cmp     byte [rax], sil
     je      .done
