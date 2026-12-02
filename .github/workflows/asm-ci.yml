@@ -42,9 +42,10 @@ jobs:
           make clean
           make
           src_count=$(ls src/*.asm | wc -l)
+          c_count=$(ls src/*.c | wc -l)
           obj_count=$(ar t build/libfastmem.a | wc -l)
-          echo "sources=$src_count objects=$obj_count"
-          test "$src_count" -eq "$obj_count"
+          echo "sources=$src_count asm + $c_count c, objects=$obj_count"
+          test $((src_count + c_count)) -eq "$obj_count"
           test -s build/libfastmem.a
 
       - name: Verify public API symbols

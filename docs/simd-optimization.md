@@ -355,9 +355,22 @@ set_source_files_properties(examples/simd/strlen_avx2.asm
 ## 9. 落地顺序建议
 
 1. ~~`strlen` / `memcpy` / `memset` 的 SSE2 版本 + 等价测试~~ **已完成**：`src/strlen.asm`、`src/memcpy.asm`、`src/memset.asm` 已切换为 SSE2 实现，原标量代码以 `fm_strlen_scalar` / `fm_memcpy_scalar` / `fm_memset_scalar` 的名字保留（头文件已声明），`tests/test_fastmem.c` 里新增了 SIMD 与标量逐字节比对。
-2. `memchr` / `memcmp` / `strcmp` 的 SSE2 版本。
-3. 运行时检测 + 函数指针分派，接入 AVX2 版本。
+2. ~~`memchr` / `memcmp` / `strcmp` 的 SSE2 版本~~ **已完成**：三个函数的向量实现与标量参考实现并存，`strcmp` 先把第一个指针标量推进到块对齐，向量段用"对齐读 + 非对齐读"一次算出全等掩码与 NUL 掩码；测试覆盖 0..160 长度区间、命中/未命中、末字节改一位等分支。
+3. ~~运行时检测 + 函数指针分派，接入 AVX2 版本~~ **已完成**：新增 `src/dispatch.c`，用 `__builtin_cpu_init()` + `__builtin_cpu_supports("avx2")` 在构造函数里选一次实现，公开符号 `fm_strlen` / `fm_memcpy` / `fm_memset` / `fm_memchr` / `fm_memcmp` / `fm_strcmp` 变成一次间接跳转；汇编实现改名为内部符号 `_fm_*_sse2` / `_fm_*_avx2`（不进头文件，避免在非 AVX2 机器上直接调用而 SIGILL）。`_fm_simd_level()` 返回实际档位（1=标量 2=SSE2 3=AVX2），测试与 CI 会打印它。
 4. 建立基准脚本与退化管理（记录各函数的吞吐基线，只报警数量级退化）。
 5. 大块路径再考虑 `rep movsb` 的启发式切换。
 
 每一步保持"标量版仍在、测试仍绿"，避免一次性大改。
+
+### 9.1 分派层的落地形态
+
+```
+调用方 ──> fm_memcpy (C 包装) ──> g_memcpy(函数指针)
+                                   ├─ _fm_memcpy_avx2  (32B)
+                                   └─ _fm_memcpy_sse2  (16B, 默认)
+```
+
+- 成本：每次调用多一次间接跳转（约 1–2 cycle，且分支预测稳定），远小于一次 64 KiB 拷贝的收益；不要指望在小尺寸（< 32 字节）调用上提速，那类调用本来就该走调用方的内联逻辑。
+- 初始化：构造函数在 `main` 之前跑一次，`__builtin_cpu_init()` 保证 GCC 的 CPU 特性表已就绪；热路径里不再读 CPUID。
+- 符号边界：`_fm_*` 前缀的符号一律视为内部实现，`include/fastmem.h` 只声明公开接口与 `*_scalar` 参考实现，CI 的 API 一致性检查按 `^fm_` 过滤，因此内部符号不会混进公开 ABI。
+

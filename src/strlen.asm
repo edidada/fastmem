@@ -1,15 +1,18 @@
 ; Developer: Sreeraj
 ; GitHub: https://github.com/s-r-e-e-r-a-j
 ;
-; fm_strlen          : SSE2 实现（x86-64 基线指令集，无需运行期检测）
-; fm_strlen_scalar   : 原逐字节实现，保留为语义基准与 SIMD 不可用时的兜底
+; 内部实现（由 src/dispatch.c 运行期分派，符号以下划线开头，不对外暴露）：
+;   _fm_strlen_sse2 : SSE2，16 字节步进（x86-64 基线指令集）
+;   _fm_strlen_avx2 : AVX2，32 字节步进
+;   fm_strlen_scalar: 原逐字节实现，语义基准与兜底
 ; 说明见 docs/simd-optimization.md
 
-global fm_strlen
+global _fm_strlen_sse2
+global _fm_strlen_avx2
 global fm_strlen_scalar
 
 section .text
-fm_strlen:
+_fm_strlen_sse2:
     mov     rax, rdi
     test    rdi, 15
     jz      .vec
@@ -32,6 +35,34 @@ fm_strlen:
 .tail:
     bsf     ecx, ecx
     add     rax, rcx
+.done:
+    sub     rax, rdi
+    ret
+
+_fm_strlen_avx2:
+    mov     rax, rdi
+    test    rdi, 31
+    jz      .vec
+.prologue:                      ; 标量推进到 32B 对齐
+    cmp     byte [rax], 0
+    je      .done
+    inc     rax
+    test    rax, 31
+    jnz     .prologue
+.vec:
+    vpxor   ymm0, ymm0, ymm0
+.loop:
+    vmovdqa ymm1, [rax]         ; 对齐读，永不跨页
+    vpcmpeqb ymm1, ymm1, ymm0
+    vpmovmskb ecx, ymm1
+    test    ecx, ecx
+    jnz     .tail
+    add     rax, 32
+    jmp     .loop
+.tail:
+    bsf     ecx, ecx
+    add     rax, rcx
+    vzeroupper
 .done:
     sub     rax, rdi
     ret

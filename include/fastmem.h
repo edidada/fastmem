@@ -120,14 +120,21 @@ void fm_strtruncate(char *str, size_t n);
 /*
  * 参考实现（逐字节标量版本）
  *
- * fm_strlen / fm_memcpy / fm_memset 现在由 SSE2 版本实现（x86-64 基线指令集）。
- * 这三个 *_scalar 版本保留了原始标量语义，用于：
+ * fm_strlen / fm_memcpy / fm_memset / fm_memchr / fm_memcmp / fm_strcmp
+ * 现在由 src/dispatch.c 运行期分派：优先 AVX2，其次 SSE2（x86-64 基线）。
+ * 这六个 *_scalar 版本保留了原始标量语义，用于：
  *   - 测试里的语义基准（SIMD 结果必须与其逐字节一致）；
- *   - 在不能执行 SSE2 的场景下作为兜底实现。
+ *   - 在不能执行 SIMD 的场景下作为兜底实现。
+ *
+ * 注意：_fm_*_sse2 / _fm_*_avx2 属于内部符号，不在本头文件中声明，
+ * 直接调用 AVX2 版本会跳过 CPU 能力检测（在旧机器上触发 SIGILL）。
  */
 size_t fm_strlen_scalar(const char *s);
 void *fm_memcpy_scalar(void *dst, const void *src, size_t n);
 void *fm_memset_scalar(void *s, int c, size_t n);
+void *fm_memchr_scalar(const void *s, int c, size_t n);
+int fm_memcmp_scalar(const void *a, const void *b, size_t n);
+int fm_strcmp_scalar(const char *a, const char *b);
 
 #ifdef __cplusplus
 }

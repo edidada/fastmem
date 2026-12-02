@@ -13,6 +13,9 @@
 
 #include "fastmem.h"
 
+/* 内部诊断接口：返回运行期实际选中的 SIMD 档位（1=标量 2=SSE2 3=AVX2） */
+extern int _fm_simd_level(void);
+
 static int g_checks = 0;
 static int g_failed = 0;
 
@@ -296,11 +299,65 @@ static void test_simd_vs_scalar(void)
     }
 }
 
+/* ------------- memchr / memcmp / strcmp：分派实现 vs 标量参考 ------------- */
+
+static void test_search_compare_vs_scalar(void)
+{
+    unsigned char buf[192];
+    unsigned char dup[192];
+    char s1[200], s2[200];
+    size_t n, i;
+
+    for (i = 0; i < sizeof(buf); i++) {
+        buf[i] = (unsigned char)(1u + ((i * 13u + 7u) % 200u));   /* 1..200，不含 0 */
+        dup[i] = buf[i];
+    }
+
+    for (n = 0; n <= 160; n++) {
+        /* memchr：命中（0x7f 在数据里）与未命中（0xff 不在）都要与标量一致 */
+        CHECK(fm_memchr(buf, 0x7f, n) == fm_memchr_scalar(buf, 0x7f, n));
+        CHECK(fm_memchr(buf, 0xff, n) == fm_memchr_scalar(buf, 0xff, n));
+
+        /* memcmp：全等 / 前 n 字节内出现差异时符号一致 */
+        CHECK(fm_memcmp(buf, dup, n) == 0);
+        CHECK(fm_memcmp_scalar(buf, dup, n) == 0);
+        if (n > 0) {
+            dup[n - 1] ^= 0x01;
+            CHECK((fm_memcmp(buf, dup, n) < 0) == (fm_memcmp_scalar(buf, dup, n) < 0));
+            CHECK((fm_memcmp(buf, dup, n) > 0) == (fm_memcmp_scalar(buf, dup, n) > 0));
+            dup[n - 1] ^= 0x01;
+        }
+
+        /* strcmp：等长两串、以及末字节改一位后的符号 */
+        memcpy(s1, buf, n);
+        s1[n] = '\0';
+        memcpy(s2, s1, n + 1);
+        CHECK(fm_strcmp(s1, s2) == 0);
+        CHECK(fm_strcmp_scalar(s1, s2) == 0);
+        if (n > 0) {
+            s2[n - 1] ^= 0x01;
+            CHECK((fm_strcmp(s1, s2) < 0) == (fm_strcmp_scalar(s1, s2) < 0));
+            CHECK((fm_strcmp(s1, s2) > 0) == (fm_strcmp_scalar(s1, s2) > 0));
+            s2[n - 1] ^= 0x01;
+        }
+    }
+
+    /* 前缀关系与空串 */
+    CHECK(fm_strcmp("abc", "abcd") < 0);
+    CHECK(fm_strcmp("abcd", "abc") > 0);
+    CHECK(fm_strcmp("", "") == 0);
+    CHECK(fm_strcmp("", "a") < 0);
+
+    /* 分派层确实选了 SIMD 实现（CI 跑在 x86-64 上） */
+    CHECK(_fm_simd_level() >= 2);
+}
+
 /* -------------------------------- 主流程 -------------------------------- */
 
 int main(void)
 {
     printf("== fastmem 单元测试 ==\n");
+    printf("SIMD level: %d (1=scalar 2=sse2 3=avx2)\n", _fm_simd_level());
 
     test_strlen();
     test_strnlen();
@@ -324,6 +381,7 @@ int main(void)
     test_align_up();
 
     test_simd_vs_scalar();
+    test_search_compare_vs_scalar();
 
     printf("checks=%d failed=%d\n", g_checks, g_failed);
     if (g_failed == 0)

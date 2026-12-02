@@ -12,8 +12,11 @@ enable_language(ASM_NASM)
 
 file(GLOB FASTMEM_ASM_SOURCES CONFIGURE_DEPENDS
      "${CMAKE_CURRENT_SOURCE_DIR}/src/*.asm")
+# 运行期 SIMD 分派层用 C 写（__builtin_cpu_supports 只在 GCC/Clang 里好调）
+file(GLOB FASTMEM_C_SOURCES CONFIGURE_DEPENDS
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
 
-add_library(fastmem STATIC ${FASTMEM_ASM_SOURCES})
+add_library(fastmem STATIC ${FASTMEM_ASM_SOURCES} ${FASTMEM_C_SOURCES})
 set_target_properties(fastmem PROPERTIES
                       OUTPUT_NAME fastmem
                       POSITION_INDEPENDENT_CODE OFF)
