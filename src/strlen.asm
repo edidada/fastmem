@@ -51,21 +51,32 @@ _fm_strlen_avx2:
     jnz     .prologue
 .vec:
     vpxor   ymm0, ymm0, ymm0
-.loop:                          ; 每轮 64 字节（2×32B），掩码合并成 64 位只判一次
+.loop:                          ; 每轮 64 字节，"是否含 0 字节"只判一次
     vmovdqa ymm1, [rax]         ; 对齐读，永不跨页
     vmovdqa ymm2, [rax+32]
+    vpminub ymm1, ymm1, ymm2    ; 两块按字节取 min：任一块为 0，结果即为 0
     vpcmpeqb ymm1, ymm1, ymm0
-    vpcmpeqb ymm2, ymm2, ymm0
     vpmovmskb ecx, ymm1
-    vpmovmskb edx, ymm2
-    shl     rdx, 32
-    or      rcx, rdx
-    test    rcx, rcx
-    jnz     .tail
+    test    ecx, ecx
+    jnz     .hit
     add     rax, 64
     jmp     .loop
+.hit:                           ; 命中只出现一次，这里按 32B 精确定位
+    vmovdqa ymm1, [rax]
+    vpcmpeqb ymm1, ymm1, ymm0
+    vpmovmskb ecx, ymm1
+    test    ecx, ecx
+    jnz     .tail
+    add     rax, 32
+    vmovdqa ymm1, [rax]
+    vpcmpeqb ymm1, ymm1, ymm0
+    vpmovmskb ecx, ymm1         ; 前 32B 无 0，则 0 必在这一块
+    bsf     ecx, ecx
+    add     rax, rcx
+    vzeroupper
+    jmp     .done
 .tail:
-    bsf     rcx, rcx
+    bsf     ecx, ecx
     add     rax, rcx
     vzeroupper
 .done:

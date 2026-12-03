@@ -27,13 +27,23 @@ extern size_t _fm_strlen_avx2(const char *s);
 extern void *_fm_memcpy_sse2(void *dst, const void *src, size_t n);
 extern void *_fm_memcpy_avx2(void *dst, const void *src, size_t n);
 extern void *_fm_memcpy_erms(void *dst, const void *src, size_t n);
+extern void *_fm_memchr_avx2(const void *s, int c, size_t n);
+extern int _fm_memcmp_avx2(const void *a, const void *b, size_t n);
+extern int _fm_strcmp_avx2(const char *a, const char *b);
 extern int _fm_simd_level(void);
 
-/* A/B 对照：64B 展开之前的 32B 主循环（bench/ab/*.asm，不进静态库） */
+/* A/B 对照，都只进 bench 可执行文件、不进静态库：
+ *   avx2_32B  64B 展开之前的 32B 主循环
+ *   avx2_64mk 64B 展开的"两个 pmovmskb 合并成 64 位掩码"版本
+ */
 extern size_t _ab_strlen_avx2_32(const char *s);
 extern void *_ab_memchr_avx2_32(const void *s, int c, size_t n);
 extern int _ab_memcmp_avx2_32(const void *a, const void *b, size_t n);
 extern int _ab_strcmp_avx2_32(const char *a, const char *b);
+extern size_t _ab_strlen_avx2_64mk(const char *s);
+extern void *_ab_memchr_avx2_64mk(const void *s, int c, size_t n);
+extern int _ab_memcmp_avx2_64mk(const void *a, const void *b, size_t n);
+extern int _ab_strcmp_avx2_64mk(const char *a, const char *b);
 
 #define BUFSZ (65536 + 128)
 
@@ -109,24 +119,31 @@ int main(void)
         MEASURE("strlen", "scalar", clen, (g_sink ^= (long long)fm_strlen_scalar(g_a)));
         MEASURE("strlen", "libc", clen, (g_sink ^= (long long)strlen(g_a)));
         MEASURE("strlen", "avx2", clen, (g_sink ^= (long long)_fm_strlen_avx2(g_a)));
+        MEASURE("strlen", "avx2_64mk", clen, (g_sink ^= (long long)_ab_strlen_avx2_64mk(g_a)));
         MEASURE("strlen", "avx2_32B", clen, (g_sink ^= (long long)_ab_strlen_avx2_32(g_a)));
 
         /* memchr：找不存在的 0xff，走满扫最坏路径 */
         MEASURE("memchr", "dispatch", s, (g_sink ^= (long long)(fm_memchr(g_a, 0xff, s) != NULL)));
         MEASURE("memchr", "scalar", s, (g_sink ^= (long long)(fm_memchr_scalar(g_a, 0xff, s) != NULL)));
         MEASURE("memchr", "libc", s, (g_sink ^= (long long)(memchr(g_a, 0xff, s) != NULL)));
+        MEASURE("memchr", "avx2", s, (g_sink ^= (long long)(_fm_memchr_avx2(g_a, 0xff, s) != NULL)));
+        MEASURE("memchr", "avx2_64mk", s, (g_sink ^= (long long)(_ab_memchr_avx2_64mk(g_a, 0xff, s) != NULL)));
         MEASURE("memchr", "avx2_32B", s, (g_sink ^= (long long)(_ab_memchr_avx2_32(g_a, 0xff, s) != NULL)));
 
         /* memcmp：两段完全相同，走满比 */
         MEASURE("memcmp", "dispatch", s, (g_sink ^= (long long)fm_memcmp(g_a, g_b, s)));
         MEASURE("memcmp", "scalar", s, (g_sink ^= (long long)fm_memcmp_scalar(g_a, g_b, s)));
         MEASURE("memcmp", "libc", s, (g_sink ^= (long long)memcmp(g_a, g_b, s)));
+        MEASURE("memcmp", "avx2", s, (g_sink ^= (long long)_fm_memcmp_avx2(g_a, g_b, s)));
+        MEASURE("memcmp", "avx2_64mk", s, (g_sink ^= (long long)_ab_memcmp_avx2_64mk(g_a, g_b, s)));
         MEASURE("memcmp", "avx2_32B", s, (g_sink ^= (long long)_ab_memcmp_avx2_32(g_a, g_b, s)));
 
         /* strcmp：两个相同串 */
         MEASURE("strcmp", "dispatch", s, (g_sink ^= (long long)fm_strcmp(g_a, g_b)));
         MEASURE("strcmp", "scalar", s, (g_sink ^= (long long)fm_strcmp_scalar(g_a, g_b)));
         MEASURE("strcmp", "libc", s, (g_sink ^= (long long)strcmp(g_a, g_b)));
+        MEASURE("strcmp", "avx2", s, (g_sink ^= (long long)_fm_strcmp_avx2(g_a, g_b)));
+        MEASURE("strcmp", "avx2_64mk", s, (g_sink ^= (long long)_ab_strcmp_avx2_64mk(g_a, g_b)));
         MEASURE("strcmp", "avx2_32B", s, (g_sink ^= (long long)_ab_strcmp_avx2_32(g_a, g_b)));
 
         /* memcpy */

@@ -362,6 +362,47 @@ static void test_simd_vs_scalar(void)
         CHECK(fm_memcmp(long_s, long_t, 4096) == 0);
         CHECK(fm_strcmp(long_s, long_t) == 0);
     }
+
+    /* 停止字节落在 64B 轮次的第二块（偏移 32..63）：合并判定之后必须精确重算，
+       否则 NUL / 差异会定位到错误的半块。同时覆盖首块尾部与跨块边界。 */
+    {
+        char p[200], q[200];
+
+        for (i = 0; i < sizeof(p); i++)
+            p[i] = 'k';
+        memcpy(q, p, sizeof(q));
+
+        for (n = 31; n <= 70; n++) {
+            p[n] = '\0';
+            CHECK(fm_strlen(p) == n);
+            CHECK(fm_strlen_scalar(p) == n);
+            CHECK(fm_memchr(p, 'z', n + 1) == NULL);
+            CHECK(fm_memchr_scalar(p, 'z', n + 1) == NULL);
+            CHECK(fm_strcmp(p, q) < 0);
+            CHECK(fm_strcmp_scalar(p, q) < 0);
+            p[n] = 'k';
+        }
+
+        for (n = 32; n < 96; n++) {
+            q[n] = 'm';                     /* 'k' < 'm'，恒为负 */
+            CHECK(fm_memcmp(p, q, 128) < 0);
+            CHECK(fm_memcmp_scalar(p, q, 128) < 0);
+            CHECK(fm_strcmp(p, q) < 0);
+            CHECK(fm_strcmp_scalar(p, q) < 0);
+            q[n] = 'k';
+        }
+
+        /* 非对齐起点：AVX2 路径靠前导标量推进到 32B 对齐 */
+        p[sizeof(p) - 1] = '\0';
+        q[sizeof(q) - 1] = '\0';
+        for (n = 1; n <= 7; n++) {
+            CHECK(fm_strlen(p + n) == (size_t)(sizeof(p) - 1 - n));
+            CHECK(fm_strlen_scalar(p + n) == (size_t)(sizeof(p) - 1 - n));
+            CHECK(fm_strcmp(p + n, q + n) == 0);
+            CHECK(fm_strcmp_scalar(p + n, q + n) == 0);
+            CHECK(fm_memcmp(p + n, q + n, sizeof(p) - n) == 0);
+        }
+    }
 }
 
 /* ------------- memchr / memcmp / strcmp：分派实现 vs 标量参考 ------------- */

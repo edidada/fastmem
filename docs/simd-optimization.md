@@ -363,6 +363,13 @@ set_source_files_properties(examples/simd/strlen_avx2.asm
 
 每一步保持"标量版仍在、测试仍绿"，避免一次性大改。
 
+7. ~~合并"停止字节"判定，把每 64 字节的掩码搬运减半~~ **已完成**：上一步每 64 字节要 4 次 `vpmovmskb` + 2 次 `shl`/`or`，而 `pmovmskb` 只走单一端口、延迟 3 cycle，成了新瓶颈。改法是不再用位掩码表达"要不要停"，而用"字节是否变 0"表达：
+   - `memcmp`：两对向量 `vpxor` 得差异位图，`vpor` 合并，`vptest` 一次判整块有无差异（`vptest` 只看结果是否全 0，不需要把掩码搬到通用寄存器）。
+   - `strlen`：两块 `vpminub`——任一块该字节为 0，min 即为 0——再 `vpcmpeqb` + 一次 `vpmovmskb`。
+   - `memchr`：两块 `vpcmpeqb` 后 `vpor`（0xFF 取或，命中位保留）+ `vptest`。
+   - `strcmp`：`vpminub(a^b, a)` 的字节为 0 当且仅当 `a == b` 或 `a == 0`，正好就是"停止条件"；两块再 `vpminub` 合并成一份。
+   代价是合并后丢掉了停止点的具体位置，所以命中之后改按 32B 精确重算掩码再 `bsf`——这段每次调用最多走一次，不在热路径。主循环因此从"4 次 movmsk + 2 次移位/或 + 1 次比较"降到"1 次 movmsk + 1 次判断"。
+
 ### 9.1 分派层的落地形态
 
 ```
@@ -386,7 +393,7 @@ n >= 4096  ──> _fm_memcpy_erms：rep movsb（仅当 CPUID leaf 7 EBX bit 9 =
 
 ### 9.3 基准与退化管理
 
-- `bench/bench_fastmem.c`：6 个函数 × 6 个尺寸（16 / 64 / 256 / 1K / 4K / 64K）× 3～6 种实现，输出 `BENCH,func,impl,size,miB_s`。每个数据点固定搬运约 48 MiB，先热身再计时，结果对频率和调度抖动不敏感。
+- `bench/bench_fastmem.c`：6 个函数 × 6 个尺寸（16 / 64 / 256 / 1K / 4K / 64K）× 3～7 种实现，输出 `BENCH,func,impl,size,miB_s`。每个数据点固定搬运约 48 MiB，先热身再计时，结果对频率和调度抖动不敏感。`strlen` / `memchr` / `memcmp` / `strcmp` 四个函数带三档对照：`avx2`（当前实现）、`avx2_64mk`（64B 展开 + 掩码合并）、`avx2_32B`（展开前的 32B 循环），后两者来自 `bench/ab/*.asm`，只链接进 bench 可执行文件。
 - `bench/baseline.csv`：只收 `dispatch` 入口的下界（floor ≈ 多台 runner 实测最小值的 0.4 倍）。设计目标是"抓数量级退化"，不是"保证性能可比"。
 - `bench/check_baseline.py`：低于 floor 判失败；基线里没有的数据点只打印不判失败，避免新增测量点就把 CI 弄红。
 - `.github/workflows/bench.yml`：三套 runner 并行，报告写进 job summary，原始 CSV 作为 artifact 上传。

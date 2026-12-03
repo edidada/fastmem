@@ -90,47 +90,54 @@ _fm_strcmp_avx2:
     jnz     .prologue
 .vec:
     vpxor   ymm0, ymm0, ymm0
-.loop:                          ; 每轮 64 字节（2×32B），相等与 NUL 掩码各合并成 64 位
+.loop:                          ; 每轮 64 字节，"是否存在停止字节"只判一次
     vmovdqa ymm1, [rdi]
-    vmovdqa ymm2, [rdi+32]
     vmovdqu ymm3, [rsi]
+    vpxor   ymm5, ymm1, ymm3
+    vpminub ymm5, ymm5, ymm1    ; min(a^b, a)：a==b 或 a==0 的字节变 0
+    vmovdqa ymm2, [rdi+32]
     vmovdqu ymm4, [rsi+32]
-    vpcmpeqb ymm5, ymm1, ymm3
-    vpcmpeqb ymm6, ymm2, ymm4
-    vpmovmskb r8d, ymm5
-    vpmovmskb r9d, ymm6
-    shl     r9, 32
-    or      r8, r9              ; 相等掩码
-    vpcmpeqb ymm1, ymm1, ymm0
-    vpcmpeqb ymm2, ymm2, ymm0
-    vpmovmskb ecx, ymm1
-    vpmovmskb edx, ymm2
-    shl     rdx, 32
-    or      rcx, rdx            ; NUL 掩码
-    test    rcx, rcx
-    jnz     .has_zero
-    cmp     r8, -1
-    jne     .neq_all
+    vpxor   ymm6, ymm2, ymm4
+    vpminub ymm6, ymm6, ymm2
+    vpminub ymm5, ymm5, ymm6    ; 两块合一份：任一块停止即留 0 字节
+    vpcmpeqb ymm5, ymm5, ymm0
+    vpmovmskb ecx, ymm5
+    test    ecx, ecx
+    jnz     .stop
     add     rdi, 64
     add     rsi, 64
     jmp     .loop
-.neq_all:
-    not     r8
-    bsf     r9, r8
-    jmp     .diff_at
+.stop:                          ; 停止点只出现一次，这里按 32B 精确重算掩码
+    vmovdqa ymm1, [rdi]
+    vmovdqu ymm3, [rsi]
+    vpcmpeqb ymm5, ymm1, ymm3
+    vpmovmskb r8d, ymm5         ; 相等掩码
+    vpcmpeqb ymm6, ymm1, ymm0
+    vpmovmskb ecx, ymm6         ; NUL 掩码（只看第一个指针）
+    test    ecx, ecx
+    jnz     .has_zero
+    cmp     r8d, -1
+    jne     .neq32
+    add     rdi, 32
+    add     rsi, 32
+    jmp     .stop               ; 前 32B 干净，重算后 32B
 .has_zero:
-    bsf     rdx, rcx            ; 首个 NUL 的下标 z
-    mov     r9, -1
-    mov     rcx, rdx
-    shl     r9, cl
-    not     r9                  ; (1 << z) - 1
-    not     r8
-    and     r9, r8
-    jz      .equal
-    bsf     r9, r9
+    bsf     edx, ecx            ; 首个 NUL 的下标
+    mov     eax, -1
+    mov     ecx, edx
+    shl     eax, cl
+    not     eax                 ; (1 << z) - 1：只看 NUL 之前的字节
+    not     r8d
+    and     eax, r8d
+    jz      .equal              ; NUL 之前全相等 → 两串相等
+    bsf     eax, eax
+    jmp     .diff_at
+.neq32:
+    not     r8d
+    bsf     eax, r8d
 .diff_at:
-    movzx   edx, byte [rdi+r9]
-    movzx   ecx, byte [rsi+r9]
+    movzx   edx, byte [rdi+rax]
+    movzx   ecx, byte [rsi+rax]
     mov     eax, edx
     sub     eax, ecx
     vzeroupper

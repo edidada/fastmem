@@ -55,24 +55,30 @@ _fm_memchr_avx2:
     mov     rax, rdi
     vmovd   xmm0, esi
     vpbroadcastb ymm0, xmm0     ; 32 字节一份
-.loop64:                        ; 每轮 64 字节，两个掩码合并成 64 位
+.loop64:                        ; 每轮 64 字节，vptest 一次判两块是否都没有命中
     cmp     rdx, 64
     jb      .loop32
     vmovdqu ymm1, [rax]
     vmovdqu ymm2, [rax+32]
     vpcmpeqb ymm1, ymm1, ymm0
     vpcmpeqb ymm2, ymm2, ymm0
-    vpmovmskb ecx, ymm1
-    vpmovmskb r8d, ymm2
-    shl     r8, 32
-    or      rcx, r8
-    test    rcx, rcx
+    vpor    ymm1, ymm1, ymm2    ; 0xFF 字节取或，任一命中都会留下非零位
+    vptest  ymm1, ymm1
     jnz     .hit64
     add     rax, 64
     sub     rdx, 64
     jmp     .loop64
-.hit64:
-    bsf     rcx, rcx
+.hit64:                         ; 命中只出现一次，这里按 32B 精确定位
+    vmovdqu ymm1, [rax]
+    vpcmpeqb ymm1, ymm1, ymm0
+    vpmovmskb ecx, ymm1
+    test    ecx, ecx
+    jnz     .hit32
+    add     rax, 32
+    vmovdqu ymm1, [rax]
+    vpcmpeqb ymm1, ymm1, ymm0
+    vpmovmskb ecx, ymm1         ; 前 32B 未命中，则命中必在这一块
+    bsf     ecx, ecx
     add     rax, rcx
     vzeroupper
     ret

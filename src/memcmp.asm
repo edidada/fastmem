@@ -58,19 +58,16 @@ _fm_memcmp_avx2:
     mov     rcx, rdx
     shr     rcx, 6
     jz      .less64
-.loop64:                        ; 每轮 64 字节（2×32B），掩码合并成 64 位
+.loop64:                        ; 每轮 64 字节，vptest 一次判"整块是否全等"
     vmovdqu ymm0, [rdi]
     vmovdqu ymm1, [rdi+32]
     vmovdqu ymm2, [rsi]
     vmovdqu ymm3, [rsi+32]
-    vpcmpeqb ymm0, ymm0, ymm2
-    vpcmpeqb ymm1, ymm1, ymm3
-    vpmovmskb r8d, ymm0
-    vpmovmskb r9d, ymm1
-    shl     r9, 32
-    or      r8, r9
-    cmp     r8, -1
-    jne     .diff64
+    vpxor   ymm0, ymm0, ymm2    ; 差异字节在此非零
+    vpxor   ymm1, ymm1, ymm3
+    vpor    ymm0, ymm0, ymm1    ; 两块合成一份"有差异"位图
+    vptest  ymm0, ymm0
+    jnz     .diff64
     add     rdi, 64
     add     rsi, 64
     dec     rcx
@@ -108,14 +105,19 @@ _fm_memcmp_avx2:
 .sub:
     sub     eax, ecx
     ret
-.diff64:
-    vzeroupper
-    not     r8
-    bsf     r8, r8
-    movzx   eax, byte [rdi+r8]
-    movzx   ecx, byte [rsi+r8]
-    sub     eax, ecx
-    ret
+.diff64:                        ; 差异只出现一次，这里按 32B 精确定位
+    vmovdqu ymm0, [rdi]
+    vmovdqu ymm1, [rsi]
+    vpcmpeqb ymm0, ymm0, ymm1
+    vpmovmskb r8d, ymm0
+    cmp     r8d, -1
+    jne     .diff32
+    add     rdi, 32
+    add     rsi, 32
+    vmovdqu ymm0, [rdi]
+    vmovdqu ymm1, [rsi]
+    vpcmpeqb ymm0, ymm0, ymm1
+    vpmovmskb r8d, ymm0         ; 前 32B 全等，则差异必在这一块
 .diff32:
     vzeroupper
     not     r8d
