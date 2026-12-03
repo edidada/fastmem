@@ -7,8 +7,9 @@
 ;   fm_strcmp_scalar: 原逐字节实现，语义基准与兜底
 ;
 ; 向量段先把第一个指针用标量推进到块对齐，之后块内只做"对齐读 + 非对齐读"。
-; 关键顺序：先算 NUL 掩码，再在"首个 NUL 之前"找差异位。反过来先判全等会读
-; 到串尾之后的字节（那部分不属于字符串，比较结果不可依赖）。
+; 关键顺序：先算 NUL 掩码，再在"到首个 NUL（含该字节）为止"的范围内找差异位。
+; 反过来先判全等会读到串尾之后的字节（那部分不属于字符串，比较结果不可依赖）；
+; 只看到 NUL 之前又会漏掉"一个串在该位结束、另一个串还有字节"的情况。
 ; 说明见 docs/simd-optimization.md
 
 global _fm_strcmp_sse2
@@ -53,13 +54,13 @@ _fm_strcmp_sse2:
     jmp     .diff_at
 .has_zero:
     bsf     edx, ecx            ; 首个 NUL 下标 z
-    mov     eax, -1
+    mov     eax, 2
     mov     ecx, edx
     shl     eax, cl
-    not     eax                 ; (1 << z) - 1：只看 NUL 之前的字节
+    dec     eax                 ; (2 << z) - 1：含 NUL 所在字节
     xor     r8d, 0xFFFF
     and     eax, r8d
-    jz      .equal              ; NUL 之前全相等 → 两串相等
+    jz      .equal              ; 到 NUL（含）为止全相等 → 两串相等
     bsf     eax, eax
 .diff_at:
     movzx   edx, byte [rdi+rax]
@@ -122,14 +123,14 @@ _fm_strcmp_avx2:
     add     rsi, 32
     jmp     .stop               ; 前 32B 干净，重算后 32B
 .has_zero:
-    bsf     edx, ecx            ; 首个 NUL 的下标
-    mov     eax, -1
+    bsf     edx, ecx            ; 首个 NUL 的下标 z
+    mov     eax, 2
     mov     ecx, edx
     shl     eax, cl
-    not     eax                 ; (1 << z) - 1：只看 NUL 之前的字节
+    dec     eax                 ; (2 << z) - 1：含 NUL 所在字节
     not     r8d
     and     eax, r8d
-    jz      .equal              ; NUL 之前全相等 → 两串相等
+    jz      .equal              ; 到 NUL（含）为止全相等 → 两串相等
     bsf     eax, eax
     jmp     .diff_at
 .neq32:
